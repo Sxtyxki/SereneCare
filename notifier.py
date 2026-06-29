@@ -3,8 +3,12 @@ notifier.py
 Sends email alerts to a caregiver using yagmail (Gmail OAuth / App Password).
 """
 
+import sys
 import threading
 import time
+
+# ── Fix UnicodeEncodeError on Windows (cp1252 terminal can't encode emoji) ──
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 try:
     import yagmail

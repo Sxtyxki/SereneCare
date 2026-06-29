@@ -36,6 +36,9 @@ from db                 import Database
 sys.path.insert(0, os.path.dirname(__file__))
 from health_risk_model import HealthRiskPredictor, MotionFeatureExtractor
 
+# ── Fix UnicodeEncodeError on Windows (cp1252 terminal can't encode emoji) ──
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Configuration
 # ─────────────────────────────────────────────────────────────────────────────

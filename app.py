@@ -343,6 +343,14 @@ def video_feed():
     )
 
 
+@app.errorhandler(500)
+def handle_500(e):
+    import traceback as _tb
+    tb = _tb.format_exc()
+    print(f"[500 ERROR]\n{tb}", file=sys.stderr, flush=True)
+    return jsonify({"error": str(e), "traceback": tb}), 500
+
+
 @app.route("/alerts")
 def get_alerts():
     return jsonify(db.fetch_alerts(limit=50))
@@ -404,51 +412,58 @@ def simulate_risk():
     Demo-only: inject a synthetic risk scenario.
     Body: { "scenario": "heart_attack" | "panic" | "normal" | "false_alarm" }
     """
-    data      = request.get_json() or {}
-    scenario  = data.get("scenario", "normal")
+    import traceback as _tb
+    try:
+        data      = request.get_json() or {}
+        scenario  = data.get("scenario", "normal")
 
-    SCENARIOS = {
-        "heart_attack": {
-            'joint_velocity': 0.04, 'acceleration': 0.65, 'tremor_index': 0.55,
-            'posture_angle': 42.0,  'movement_variance': 0.48, 'heart_rate_sim': 118.0,
-            'lateral_sway': 13.0,   'limb_asymmetry': 0.75,
-        },
-        "panic": {
-            'joint_velocity': 0.82, 'acceleration': 1.15, 'tremor_index': 0.68,
-            'posture_angle': 11.0,  'movement_variance': 0.72, 'heart_rate_sim': 132.0,
-            'lateral_sway': 7.5,    'limb_asymmetry': 0.30,
-        },
-        "normal": {
-            'joint_velocity': 0.30, 'acceleration': 0.20, 'tremor_index': 0.05,
-            'posture_angle':  5.0,  'movement_variance': 0.10, 'heart_rate_sim': 72.0,
-            'lateral_sway':   2.0,  'limb_asymmetry': 0.05,
-        },
-        "false_alarm": {
-            'joint_velocity': 0.95, 'acceleration': 0.90, 'tremor_index': 0.10,
-            'posture_angle': 26.0,  'movement_variance': 0.56, 'heart_rate_sim': 92.0,
-            'lateral_sway':  5.2,   'limb_asymmetry': 0.18,
-        },
-    }
+        SCENARIOS = {
+            "heart_attack": {
+                'joint_velocity': 0.04, 'acceleration': 0.65, 'tremor_index': 0.55,
+                'posture_angle': 42.0,  'movement_variance': 0.48, 'heart_rate_sim': 118.0,
+                'lateral_sway': 13.0,   'limb_asymmetry': 0.75,
+            },
+            "panic": {
+                'joint_velocity': 0.82, 'acceleration': 1.15, 'tremor_index': 0.68,
+                'posture_angle': 11.0,  'movement_variance': 0.72, 'heart_rate_sim': 132.0,
+                'lateral_sway': 7.5,    'limb_asymmetry': 0.30,
+            },
+            "normal": {
+                'joint_velocity': 0.30, 'acceleration': 0.20, 'tremor_index': 0.05,
+                'posture_angle':  5.0,  'movement_variance': 0.10, 'heart_rate_sim': 72.0,
+                'lateral_sway':   2.0,  'limb_asymmetry': 0.05,
+            },
+            "false_alarm": {
+                'joint_velocity': 0.95, 'acceleration': 0.90, 'tremor_index': 0.10,
+                'posture_angle': 26.0,  'movement_variance': 0.56, 'heart_rate_sim': 92.0,
+                'lateral_sway':  5.2,   'limb_asymmetry': 0.18,
+            },
+        }
 
-    features = SCENARIOS.get(scenario, SCENARIOS["normal"])
+        features = SCENARIOS.get(scenario, SCENARIOS["normal"])
 
-    # Temporarily lower cooldown threshold for demo
-    health_predictor._cooldown = {}
-    result = health_predictor.predict_from_motion(features)
-    result["should_alert"] = scenario in ("heart_attack", "panic")
-    _handle_risk_prediction(result)
+        # Reset cooldown so demo scenarios always fire immediately
+        health_predictor._cooldown = {}
+        result = health_predictor.predict_from_motion(features)
 
-    if result["should_alert"] and result["label"] in _RISK_ALERT_MESSAGES:
-        info = _RISK_ALERT_MESSAGES[result["label"]]
-        _fire_alert(info["caregiver_msg"], info["alert_type"])
-        socketio.emit("patient_risk_notification", {
-            "class_name":  result["class_name"],
-            "hindi_msg":   info["patient_hindi"],
-            "confidence":  result["confidence"],
-            "severity":    result["severity"],
+        # Override should_alert for explicit demo scenarios
+        result["should_alert"] = scenario in ("heart_attack", "panic")
+
+        # Update shared status and push SocketIO events (alerts fire inside)
+        _handle_risk_prediction(result)
+
+        return jsonify({
+            "status":     "ok",
+            "scenario":   scenario,
+            "class_name": result["class_name"],
+            "confidence": float(result["confidence"]),
+            "severity":   result["severity"],
+            "label":      int(result["label"]),
         })
-
-    return jsonify(result)
+    except BaseException as e:
+        err_trace = _tb.format_exc()
+        print(f"[simulate_risk EXCEPTION]\n{err_trace}", flush=True)
+        return jsonify({"error": str(e), "traceback": err_trace}), 500
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -526,4 +541,4 @@ if __name__ == "__main__":
         webbrowser.open("http://127.0.0.1:5000/")
 
     threading.Thread(target=_open_browser, daemon=True).start()
-    socketio.run(app, host="0.0.0.0", port=5000, debug=False, allow_unsafe_werkzeug=True)
+    socketio.run(app, host="0.0.0.0", port=5000, debug=True, use_reloader=False, allow_unsafe_werkzeug=True)
